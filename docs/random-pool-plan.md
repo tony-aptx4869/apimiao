@@ -69,10 +69,9 @@ SNAPSHOT 行的 `content_hash` 恒为 NULL，不参与唯一约束。POOL 行的
 
 ```
 trans_origins.fetch_count        INTEGER NOT NULL DEFAULT 1
-trans_origins.fetch_interval_ms  INTEGER NOT NULL DEFAULT 0
 ```
 
-`fetch_count` 是本轮采集的**请求总次数**（1 到 `cartesian_limit`，默认 10000）。每组合请求次数 = `floor(fetch_count / 组合数)`，余数全部由**第一个参数组合**承担，实际请求数恰好等于设定值。总次数少于组合数时，只请求前 `fetch_count` 个组合各一次。`fetch_count=1` 是默认值，表示不干预，保持原有「每组合一次」行为。`fetch_interval_ms` 是请求间隔毫秒（0-60000）。两者与现有 `request_interval`（秒，用于参数组合间）语义不同。
+`fetch_count` 是本轮采集的**请求总次数**（1 到 `cartesian_limit`，默认 10000）。每组合请求次数 = `floor(fetch_count / 组合数)`，余数全部由**第一个参数组合**承担，实际请求数恰好等于设定值。总次数少于组合数时，只请求前 `fetch_count` 个组合各一次。`fetch_count=1` 是默认值，表示不干预，保持原有「每组合一次」行为。请求间隔统一由现有的 `request_interval`（秒）控制，作用于每一次相邻请求。
 
 复用现有 `request_interval` 也能实现，但会与参数组合间间隔混淆。两个字段各自独立，界面上分开标注。
 
@@ -91,7 +90,7 @@ trans_apis.response_mode  TEXT NOT NULL DEFAULT 'LIST'
 沿用 `run_batch`，在 POOL 模式下改变组合展开与落库判重：
 
 ```
-Origin 配置 (sheet.mode=POOL, fetch_count=N, fetch_interval_ms=M)
+Origin 配置 (sheet.mode=POOL, fetch_count=N, request_interval=S)
   → 每个参数组合重复 N 次请求，间隔 M 毫秒
   → 每次成功响应按 sheet_fields 提取 payload
   → content_hash = SHA256(canonical_json(payload))
@@ -188,7 +187,7 @@ else:
 
 **Trans Origin 表单**（`trans_origin_form.html`）
 
-在采集设置区增加「请求总次数」和「请求间隔（毫秒）」。保存时写入 `fetch_count`、`fetch_interval_ms`。总次数按组合数向下取整均摊，余数不分配。
+在采集设置区增加「请求总次数」。保存时写入 `fetch_count`。总次数按组合数向下取整均摊，余数由第一个组合补齐。请求间隔沿用「请求间隔（秒）」。
 
 **Data Sheet 表单**（`data_sheets_form.html`）
 
@@ -224,7 +223,6 @@ else:
 | 空槽兜底 | 返回 `[]`。不回退随机，不回退 hash |
 | 判重粒度 | 用户在 Data Sheet 表单指定字段（逗号分隔），留空用全部字段。`content_hash` 对指定字段做规范化 SHA-256 |
 | `fetch_count` 上限 | 1 到 `cartesian_limit`（`config.py:141`，默认 10000，生产显式配 10000）。语义为请求总次数，按组合数向下取整均摊，余数由第一个组合补齐；`fetch_count=1` 保持原行为 |
-| `fetch_interval_ms` | 0-60000 毫秒，仅在没有 `request_interval` 时生效 |
 
 ## 实现状态
 

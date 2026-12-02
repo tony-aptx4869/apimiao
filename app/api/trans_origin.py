@@ -353,12 +353,7 @@ def collect_batch(origin, cfg_override=None, combos_override=None):
                     (origin.get("sheet_id") or cfg.get("sheet_id") or "",))
     list_path = str(sheet_row["list_path"] or "").strip() if sheet_row else ""
     can_expand = bool(sheet_row and sheet_row["mode"] == "POOL" and list_path)
-    interval = float(cfg.get("request_interval", 0) or 0)
-    try:
-        pool_gap = max(0, min(60, float(cfg.get("fetch_interval_ms", 0) or 0))) / 1000
-    except (TypeError, ValueError):
-        pool_gap = 0
-    gap = interval if interval > 0 else pool_gap
+    gap = float(cfg.get("request_interval", 0) or 0)
     ok_count, fail_count, errors, warnings, items, payloads = 0, 0, [], [], [], []
     field_names = []
 
