@@ -157,7 +157,6 @@ CREATE TABLE IF NOT EXISTS data_rows (
     slot INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_rows_sheet_time ON data_rows(sheet_id, fetched_at);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_rows_pool_hash ON data_rows(sheet_id, content_hash) WHERE content_hash IS NOT NULL;
 
 -- 采集批次：每轮定时任务/预检的汇总
 CREATE TABLE IF NOT EXISTS fetch_batches (
