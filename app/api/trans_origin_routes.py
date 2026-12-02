@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import current_app, redirect, render_template, request, session, url_for
 
+from config import CARTESIAN_LIMIT
 from ..db import all_rows, execute, new_id, one, utcnow
 from ..utils import error, ok, require_login
 from . import bp
@@ -40,6 +41,8 @@ def _origin_config(row):
         "timeout": row["timeout"], "retry": row["retry"],
         "batch_retry_rounds": row["batch_retry_rounds"] if "batch_retry_rounds" in row.keys() else 2,
         "request_interval": row["request_interval"],
+        "fetch_count": row["fetch_count"] if "fetch_count" in row.keys() else 1,
+        "fetch_interval_ms": row["fetch_interval_ms"] if "fetch_interval_ms" in row.keys() else 0,
         "frequency": row["frequency"], "days": load("days_json", "[]"),
         "times": load("times_json", "[]"),
         "sheet_id": row["sheet_id"] if "sheet_id" in row.keys() else "",
@@ -67,6 +70,8 @@ def _payload_config(data):
         "retry": _number(data.get("retry"), int, 0, 0, 5),
         "batch_retry_rounds": _number(data.get("batch_retry_rounds"), int, 2, 0, 5),
         "request_interval": _number(data.get("request_interval"), float, 0, 0, 3600),
+        "fetch_count": _number(data.get("fetch_count"), int, 1, 1, CARTESIAN_LIMIT),
+        "fetch_interval_ms": _number(data.get("fetch_interval_ms"), int, 0, 0, 60000),
         "frequency": str(data.get("frequency") or "DAY"),
         "days_json": dumps(data.get("days")), "times_json": dumps(data.get("times")),
         "sheet_id": str(data.get("sheet_id") or "").strip(),
@@ -75,7 +80,7 @@ def _payload_config(data):
 
 
 def _validate(cfg):
-    if any(cfg[k] is None for k in ("timeout", "retry", "batch_retry_rounds", "request_interval")):
+    if any(cfg[k] is None for k in ("timeout", "retry", "batch_retry_rounds", "request_interval", "fetch_count", "fetch_interval_ms")):
         return "Invalid numeric field"
     if not cfg["original_url"]:
         return "Original API URL is required"
@@ -469,7 +474,8 @@ def _save_origin(origin_id, user_id, cfg, verified, is_new):
     """Insert or update trans_origins using the state enum only."""
     cols = ("note", "original_url", "original_method", "original_key", "params_json",
             "headers_json", "cookies_json", "body_mode", "body", "encoding", "timeout",
-            "retry", "batch_retry_rounds", "request_interval", "frequency", "days_json", "times_json",
+            "retry", "batch_retry_rounds", "request_interval", "fetch_count", "fetch_interval_ms",
+            "frequency", "days_json", "times_json",
             "sheet_id", "result_path", "state")
     vals = [cfg[c] for c in cols[:-1]] + ["ENABLED" if verified else "DRAFT"]
     if is_new:

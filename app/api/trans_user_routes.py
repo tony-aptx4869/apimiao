@@ -79,6 +79,7 @@ def _api_config(row):
         "body_mapping": _load(row["body_mapping_json"], "[]"),
         "query_config_v2": _load(row["query_config_v2"] if "query_config_v2" in row.keys() else "{}", "{}"),
         "timeout": row["timeout"], "retry": row["retry"], "rate_limit": row["rate_limit"],
+        "response_mode": row["response_mode"] if "response_mode" in row.keys() else "LIST",
         "enabled": row["enabled"],
     }
 
@@ -108,6 +109,7 @@ def _payload_config(data):
         "param_mapping_json": dumps(data.get("param_mapping")),
         "body_mapping_json": dumps(data.get("body_mapping")),
         "query_config_v2": _query_config(data, None),
+        "response_mode": "PICK_ONE" if data.get("response_mode") == "PICK_ONE" else "LIST",
         "timeout": _number(data.get("timeout"), 10, 1, 120),
         "retry": _number(data.get("retry"), 0, 0, 5),
         "rate_limit": _number(data.get("rate_limit"), 0, 0, 100000),
@@ -306,7 +308,7 @@ def trans_api_create():
     api_id = new_id()
     cols = ("endpoint", "method", "auth", "encoding", "note", "sheet_ids_json", "joins_json",
             "sheet_fields_json", "output_tree_json", "param_mapping_json", "body_mapping_json", "query_config_v2",
-            "timeout", "retry", "rate_limit")
+            "timeout", "retry", "rate_limit", "response_mode")
     execute(
         "INSERT INTO trans_apis (id, user_id, " + ", ".join(cols) + ", enabled, created_at) VALUES (" +
         ", ".join(["?"] * (len(cols) + 4)) + ")",
@@ -336,7 +338,7 @@ def trans_api_update(api_id):
         return error("Endpoint + method already exists", 400)
     cols = ("endpoint", "method", "auth", "encoding", "note", "sheet_ids_json", "joins_json",
             "sheet_fields_json", "output_tree_json", "param_mapping_json", "body_mapping_json", "query_config_v2",
-            "timeout", "retry", "rate_limit")
+            "timeout", "retry", "rate_limit", "response_mode")
     execute("UPDATE trans_apis SET " + ", ".join(f"{c}=?" for c in cols) + " WHERE id=? AND user_id=?",
             (*[cfg[c] for c in cols], api_id, session["uid"]))
     return ok()

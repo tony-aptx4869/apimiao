@@ -57,6 +57,8 @@
   <label>{{ t('api.retry') }}<input id="retry" type="number" value="{{ cfg.retry|default(0) }}"></label>
   <label>{{ t('trans.batch_retry_rounds') }}<input id="batch_retry_rounds" type="number" min="0" max="5" value="{{ cfg.batch_retry_rounds|default(2) }}"></label>
   <label>{{ t('trans.request_interval') }}<input id="request_interval" type="number" step="0.1" value="{{ cfg.request_interval|default(0) }}"><p class="hint">{{ t('trans.request_interval_hint') }}</p></label>
+  <label>{{ '请求总次数' if LANG() == 'zh' else 'Total requests' }}<input id="fetch_count" type="number" min="1" max="10000" value="{{ cfg.fetch_count|default(1) }}"><p class="hint">{{ '本轮总请求次数，按参数组合数向下取整均摊。上限同 cartesian_limit（默认 10000）' if LANG() == 'zh' else 'Total requests this run; split evenly across parameter combos, floored. Capped by cartesian_limit (default 10000)' }}</p></label>
+  <label>{{ '重复间隔（毫秒）' if LANG() == 'zh' else 'Repeat gap (ms)' }}<input id="fetch_interval_ms" type="number" min="0" max="60000" step="100" value="{{ cfg.fetch_interval_ms|default(0) }}"></label>
 </div>
 </div>
 

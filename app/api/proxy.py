@@ -383,8 +383,13 @@ def _trans_gateway(endpoint):
         result, err = [], str(exc)
     duration = int((time.monotonic() - started) * 1000)
     if err:
-        status = 400 if err == MISSING_FILTER else 500
-        message = "Missing filter parameter" if status == 400 else "Query failed"
+        status = 400 if err == MISSING_FILTER or err in ("INVALID_DATE", "MISSING_DATE") else 500
+        if err == "INVALID_DATE":
+            message = "Invalid date, expected YYYY-MM-DD"
+        elif err == "MISSING_DATE":
+            message = "date parameter is required"
+        else:
+            message = "Missing filter parameter" if status == 400 else "Query failed"
         log_request(user["id"], api["id"], request.method, endpoint, status, False, duration,
                     err, client_ip=client_ip)
         return error(message, status)

@@ -5,6 +5,12 @@
 
   function showError(msg){ err.textContent=msg||''; err.style.display=msg?'block':'none'; }
 
+  const sheetMode=document.getElementById('sheetMode');
+  const dedupeLabel=document.getElementById('dedupeFieldsLabel');
+  if(sheetMode){
+    sheetMode.onchange=()=>{ dedupeLabel.style.display=sheetMode.value==='POOL'?'block':'none'; };
+  }
+
   function fieldRow(field, index){
     const row=document.createElement('div');
     row.className='kv-row';
@@ -50,6 +56,8 @@
     const payload={
       name:document.getElementById('sheetName').value.trim(),
       description:document.getElementById('sheetDescription').value.trim(),
+      mode:document.getElementById('sheetMode').value,
+      dedupe_fields:document.getElementById('dedupeFields').value.split(',').map(x=>x.trim()).filter(Boolean),
       fields:collect()
     };
     const id=window.SHEET_INIT&&window.SHEET_INIT.id;

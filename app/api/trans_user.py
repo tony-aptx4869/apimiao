@@ -2,6 +2,7 @@
 import json
 
 from ..db import all_rows
+from .pool import slot_for_date
 from .query_spec import build_query_spec
 from .snapshot import latest_rows
 
@@ -70,8 +71,44 @@ def _apply_output_tree(merged, tree, field_keys):
     return out
 
 
+def _pick_one(api, request_params):
+    """POOL 模式：按必传 date 映射到固定槽位取一条。空池返回 []。"""
+    sheet_ids = []
+    try:
+        sheet_ids = json.loads(api.get("sheet_ids_json") or "[]")
+    except (TypeError, ValueError):
+        pass
+    if not sheet_ids:
+        return [], None
+    sheet_id = str(sheet_ids[0])
+    date_text = str(request_params.get("date") or "").strip()
+    if not date_text:
+        return [], "MISSING_DATE"
+    try:
+        target = slot_for_date(date_text)
+    except ValueError:
+        return [], "INVALID_DATE"
+    rows = all_rows(
+        "SELECT data_json FROM data_rows WHERE sheet_id = ? AND slot = ? LIMIT 1",
+        (sheet_id, target),
+    )
+    if not rows:
+        return [], None
+    try:
+        data = json.loads(rows[0]["data_json"] or "{}")
+    except (TypeError, ValueError):
+        return [], None
+    if not isinstance(data, dict):
+        return [], None
+    tree = _load_output_tree(api)
+    field_keys = {row["id"]: row["key"] for row in all_rows("SELECT id, key FROM sheet_fields")}
+    return [_apply_output_tree(data, tree, field_keys)], None
+
+
 def execute_query(api, request_params):
     """Execute one TRANS User query from a parsed QuerySpec."""
+    if api.get("response_mode") == "PICK_ONE":
+        return _pick_one(api, request_params)
     try:
         spec = build_query_spec(api)
     except ValueError as exc:

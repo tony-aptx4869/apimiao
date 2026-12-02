@@ -456,7 +456,8 @@ $('saveBtn').onclick=async()=>{
     sheet_ids:selectedSheets, joins:joins, sheet_fields:sheetFields,
     param_mapping:mappings.params, body_mapping:[],
     output_tree:outputTree,
-    rate_limit:parseInt($('rate_limit').value)||0
+    rate_limit:parseInt($('rate_limit').value)||0,
+    response_mode:$('responseMode')?.value||'LIST'
   };
   const r=USER_ID?await apiFetch('/api/trans-apis/'+USER_ID,'PUT',payload):await apiPost('/api/trans-apis',payload);
   if(r.ok) location.href='/panel/trans-user';

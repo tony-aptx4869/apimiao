@@ -7,6 +7,13 @@
   <h2>{{ t('trans.section.general') }}</h2>
   <label class="full">{{ t('sheet.name') }}<input id="sheetName" value="{{ sheet.name if sheet else '' }}"></label>
   <label class="full">{{ t('sheet.description') }}<input id="sheetDescription" value="{{ sheet.description if sheet else '' }}"></label>
+  <label class="full">{{ '模式' if LANG() == 'zh' else 'Mode' }}
+    <select id="sheetMode">
+      <option value="SNAPSHOT" {{ 'selected' if not sheet or sheet.mode != 'POOL' else '' }}>{{ '快照（取最新）' if LANG() == 'zh' else 'Snapshot (latest)' }}</option>
+      <option value="POOL" {{ 'selected' if sheet and sheet.mode == 'POOL' else '' }}>{{ '内容池（判重累积）' if LANG() == 'zh' else 'Pool (deduplicated)' }}</option>
+    </select>
+  </label>
+  <label class="full" id="dedupeFieldsLabel" style="display:{{ 'block' if sheet and sheet.mode == 'POOL' else 'none' }}">{{ '判重字段（逗号分隔，留空用全部字段）' if LANG() == 'zh' else 'Dedupe fields (comma separated, blank = all fields)' }}<input id="dedupeFields" value="{{ (sheet.dedupe_fields|join(', ')) if sheet and sheet.dedupe_fields else '' }}"></label>
 </div>
 <div class="panel-card">
   <h2>{{ t('sheet.discover') }}</h2>

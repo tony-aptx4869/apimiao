@@ -328,8 +328,33 @@ def collect_batch(origin, cfg_override=None, combos_override=None):
     else:
         combos = list(combos_override)
 
+    # fetch_count 是本轮请求总次数。按组合数向下取整均摊，余数全部由
+    # 第一个组合承担，使实际请求数恰好等于设定值。
+    # 总次数少于组合数时，只请求前 fetch_count 个组合各一次。
+    combo_count = len(combos)
+    try:
+        fetch_count = max(1, min(CARTESIAN_LIMIT, int(cfg.get("fetch_count", 1) or 1)))
+    except (TypeError, ValueError):
+        fetch_count = 1
+    # fetch_count=1 是默认值，表示不干预，保持原有「每组合一次」行为。
+    if combo_count > 0 and fetch_count > 1:
+        expanded = []
+        if fetch_count >= combo_count:
+            per_combo, remainder = divmod(fetch_count, combo_count)
+            for idx, combo in enumerate(combos):
+                times = per_combo + (remainder if idx == 0 else 0)
+                expanded.extend(dict(combo) for _ in range(times))
+        else:
+            expanded = [dict(combo) for combo in combos[:fetch_count]]
+        combos = expanded
+
     fields_cfg = load_sheet_fields(origin.get("sheet_id") or cfg.get("sheet_id") or "")
     interval = float(cfg.get("request_interval", 0) or 0)
+    try:
+        pool_gap = max(0, min(60, float(cfg.get("fetch_interval_ms", 0) or 0))) / 1000
+    except (TypeError, ValueError):
+        pool_gap = 0
+    gap = interval if interval > 0 else pool_gap
     ok_count, fail_count, errors, warnings, items, payloads = 0, 0, [], [], [], []
     field_names = []
 
@@ -370,8 +395,8 @@ def collect_batch(origin, cfg_override=None, combos_override=None):
         else:
             fail_count += 1
             errors.append({"params": combo, "error": err_msg, "status": status})
-        if interval > 0 and idx < len(combos) - 1:
-            time.sleep(interval)
+        if gap > 0 and idx < len(combos) - 1:
+            time.sleep(gap)
 
     return {"success": fail_count == 0, "total": len(combos), "failed": fail_count,
             "errors": errors, "warnings": warnings, "items": items,
@@ -400,6 +425,15 @@ def commit_batch(origin, cfg, collected, triggered_by="PRECHECK", batch_key=""):
     existing = one("SELECT id FROM fetch_batches WHERE batch_key = ?", (key,))
     if existing:
         return {"batch_id": existing["id"], "sheet_id": sheet_id, "skipped": True}
+
+    sheet = one("SELECT mode, dedupe_fields_json FROM data_sheets WHERE id = ?", (sheet_id,))
+    is_pool = bool(sheet and sheet["mode"] == "POOL")
+    try:
+        dedupe_fields = json.loads(sheet["dedupe_fields_json"] or "[]") if is_pool else []
+    except (TypeError, ValueError):
+        dedupe_fields = []
+    inserted = 0
+    duplicates = 0
     try:
         db.execute(
             "INSERT INTO fetch_batches (id, batch_key, origin_id, user_id, triggered_by, started_at, total, success, failed, finished_at) "
@@ -415,19 +449,48 @@ def commit_batch(origin, cfg, collected, triggered_by="PRECHECK", batch_key=""):
                 (batch_id, origin["id"], params_json, item["status"],
                  1 if item["success"] else 0, item["error"], item["duration"], utcnow()),
             )
+        now = utcnow()
         for payload in collected["payloads"]:
             params_json, params_key = canonical_params(payload["combo"])
-            db.execute(
-                "INSERT INTO data_rows (sheet_id, batch_id, data_json, params_json, params_key, params_used, fetched_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (sheet_id, batch_id, json.dumps(payload["data"], ensure_ascii=False),
-                 params_json, params_key, params_json, utcnow()),
-            )
+            data_json = json.dumps(payload["data"], ensure_ascii=False)
+            if is_pool:
+                from .pool import content_hash, POOL_SLOT_CAPACITY
+                digest = content_hash(payload["data"], dedupe_fields)
+                if not digest:
+                    duplicates += 1
+                    continue
+                max_slot = one(
+                    "SELECT COALESCE(MAX(slot), 0) AS n FROM data_rows WHERE sheet_id = ? AND slot IS NOT NULL",
+                    (sheet_id,),
+                )["n"]
+                if max_slot >= POOL_SLOT_CAPACITY:
+                    duplicates += 1
+                    continue
+                cur = db.execute(
+                    "INSERT OR IGNORE INTO data_rows "
+                    "(sheet_id, batch_id, data_json, params_json, params_key, params_used, fetched_at, content_hash, write_time, slot) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (sheet_id, batch_id, data_json, params_json, params_key, params_json, now,
+                     digest, now, max_slot + 1),
+                )
+                if cur.rowcount == 1:
+                    inserted += 1
+                else:
+                    duplicates += 1
+            else:
+                db.execute(
+                    "INSERT INTO data_rows (sheet_id, batch_id, data_json, params_json, params_key, params_used, fetched_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (sheet_id, batch_id, data_json, params_json, params_key, params_json, now),
+                )
         db.commit()
     except Exception:
         db.rollback()
         raise
-    return {"batch_id": batch_id, "sheet_id": sheet_id}
+    result = {"batch_id": batch_id, "sheet_id": sheet_id}
+    if is_pool:
+        result.update(inserted=inserted, duplicates=duplicates)
+    return result
 
 
 def run_batch(origin, triggered_by="SCHEDULE", cfg_override=None, save_data=True, batch_key=""):

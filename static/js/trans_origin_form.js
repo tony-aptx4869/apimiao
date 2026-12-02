@@ -195,6 +195,8 @@ function collectPayload(){
     timeout:parseInt($('timeout').value)||10, retry:parseInt($('retry').value)||0,
     batch_retry_rounds:parseInt($('batch_retry_rounds')?.value||2),
     request_interval:parseFloat($('request_interval').value)||0,
+    fetch_count:parseInt($('fetch_count')?.value||1),
+    fetch_interval_ms:parseInt($('fetch_interval_ms')?.value||0),
     frequency:$('frequency').value,
     days:[...document.querySelectorAll('.day-check:checked')].map(c=>parseInt(c.value)),
     times:collectTimes(),

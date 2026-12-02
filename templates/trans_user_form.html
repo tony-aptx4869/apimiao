@@ -61,6 +61,13 @@
 <p class="hint">{{ 'TRANS User 从本地数据表查询，不向上游 API 发请求；超时和重试不参与用户请求。这里只限制每分钟请求次数，0 表示不限制。' if LANG() == 'zh' else 'TRANS User reads local data sheets and makes no upstream API request. Timeout and retry do not apply. This rate limit is requests per minute; 0 means unlimited.' }}</p>
 <div class="form-row">
   <label>{{ t('api.ratelimit') }}<input id="rate_limit" type="number" value="{{ cfg.rate_limit|default(0) }}"></label>
+  <label class="full">{{ '响应模式' if LANG() == 'zh' else 'Response mode' }}
+    <select id="responseMode">
+      <option value="LIST" {{ 'selected' if cfg.response_mode != 'PICK_ONE' else '' }}>{{ '列表（按快照查询）' if LANG() == 'zh' else 'List (snapshot query)' }}</option>
+      <option value="PICK_ONE" {{ 'selected' if cfg.response_mode == 'PICK_ONE' else '' }}>{{ '取一条（内容池）' if LANG() == 'zh' else 'Pick one (pool)' }}</option>
+    </select>
+    <p class="hint">{{ '取一条模式下必须传 ?date=YYYY-MM-DD，省略返回 400；内容池无条目时返回 []' if LANG() == 'zh' else 'In pick-one mode ?date=YYYY-MM-DD is required; omitting it returns 400; empty pool returns []' }}</p>
+  </label>
 </div>
 </div>
 

@@ -119,6 +119,8 @@ CREATE TABLE IF NOT EXISTS trans_origins (
     retry INTEGER NOT NULL DEFAULT 0,
     batch_retry_rounds INTEGER NOT NULL DEFAULT 2,
     request_interval REAL NOT NULL DEFAULT 0,
+    fetch_count INTEGER NOT NULL DEFAULT 1,
+    fetch_interval_ms INTEGER NOT NULL DEFAULT 0,
     frequency TEXT NOT NULL DEFAULT 'DAY',
     days_json TEXT NOT NULL DEFAULT '[]',
     times_json TEXT NOT NULL DEFAULT '[]',
@@ -136,6 +138,8 @@ CREATE TABLE IF NOT EXISTS data_sheets (
     name TEXT NOT NULL,
     origin_id TEXT REFERENCES trans_origins(id) ON DELETE CASCADE,
     fields_json TEXT NOT NULL DEFAULT '[]',
+    mode TEXT NOT NULL DEFAULT 'SNAPSHOT',
+    dedupe_fields_json TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL,
     UNIQUE(user_id, name)
 );
@@ -147,9 +151,13 @@ CREATE TABLE IF NOT EXISTS data_rows (
     batch_id TEXT NOT NULL,
     data_json TEXT NOT NULL,
     params_used TEXT NOT NULL DEFAULT '{}',
-    fetched_at TEXT NOT NULL
+    fetched_at TEXT NOT NULL,
+    content_hash TEXT,
+    write_time TEXT,
+    slot INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_rows_sheet_time ON data_rows(sheet_id, fetched_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rows_pool_hash ON data_rows(sheet_id, content_hash) WHERE content_hash IS NOT NULL;
 
 -- 采集批次：每轮定时任务/预检的汇总
 CREATE TABLE IF NOT EXISTS fetch_batches (
@@ -218,6 +226,7 @@ CREATE TABLE IF NOT EXISTS trans_apis (
     timeout INTEGER NOT NULL DEFAULT 10,
     retry INTEGER NOT NULL DEFAULT 0,
     rate_limit INTEGER NOT NULL DEFAULT 0,
+    response_mode TEXT NOT NULL DEFAULT 'LIST',
     enabled INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     UNIQUE(user_id, endpoint, method)
@@ -332,6 +341,20 @@ def _migrate(conn):
     # passkeys：按 WebAuthn L2 §6.5.1 记录 attestedCredentialData 的 aaguid 与注册时的 UV 结果
     _ensure_column(conn, "passkeys", "aaguid", "TEXT")
     _ensure_column(conn, "passkeys", "user_verified", "INTEGER NOT NULL DEFAULT 0")
+
+    # 随机内容池模式：SNAPSHOT 保持原行为，POOL 累积判重条目并按固定槽位取用
+    _ensure_column(conn, "data_sheets", "mode", "TEXT NOT NULL DEFAULT 'SNAPSHOT'")
+    _ensure_column(conn, "data_sheets", "dedupe_fields_json", "TEXT NOT NULL DEFAULT '[]'")
+    _ensure_column(conn, "data_rows", "content_hash", "TEXT")
+    _ensure_column(conn, "data_rows", "write_time", "TEXT")
+    _ensure_column(conn, "data_rows", "slot", "INTEGER")
+    _ensure_column(conn, "trans_origins", "fetch_count", "INTEGER NOT NULL DEFAULT 1")
+    _ensure_column(conn, "trans_origins", "fetch_interval_ms", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "trans_apis", "response_mode", "TEXT NOT NULL DEFAULT 'LIST'")
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_rows_pool_hash "
+        "ON data_rows(sheet_id, content_hash) WHERE content_hash IS NOT NULL"
+    )
 
 
 def canonical_params(value):
