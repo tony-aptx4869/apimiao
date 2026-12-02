@@ -60,6 +60,7 @@ def _sheet_dict(row):
         "updated_at": row["updated_at"] or "",
         "mode": row["mode"] if "mode" in row.keys() else "SNAPSHOT",
         "dedupe_fields": _json(row["dedupe_fields_json"] if "dedupe_fields_json" in row.keys() else "[]", []),
+        "list_path": row["list_path"] if "list_path" in row.keys() else "",
         "fields": _field_rows(row["id"]),
     }
 
@@ -95,7 +96,7 @@ def _row_counts(sheet_ids):
 
 def list_sheets(user_id):
     rows = get_db().execute(
-        "SELECT id, name, description, created_at, updated_at, mode, dedupe_fields_json FROM data_sheets "
+        "SELECT id, name, description, created_at, updated_at, mode, dedupe_fields_json, list_path FROM data_sheets "
         "WHERE user_id = ? ORDER BY name",
         (user_id,),
     )
@@ -108,7 +109,7 @@ def list_sheets(user_id):
 
 def get_sheet(user_id, sheet_id):
     row = get_db().execute(
-        "SELECT id, name, description, created_at, updated_at, mode, dedupe_fields_json FROM data_sheets "
+        "SELECT id, name, description, created_at, updated_at, mode, dedupe_fields_json, list_path FROM data_sheets "
         "WHERE id = ? AND user_id = ?",
         (sheet_id, user_id),
     ).fetchone()
@@ -146,10 +147,12 @@ def create_sheet(user_id, payload):
     now = utcnow()
     mode = "POOL" if payload.get("mode") == "POOL" else "SNAPSHOT"
     dedupe = [str(x) for x in (payload.get("dedupe_fields") or []) if str(x).strip()]
+    list_path = str(payload.get("list_path") or "").strip() if mode == "POOL" else ""
     db.execute(
-        "INSERT INTO data_sheets (id, user_id, name, description, fields_json, created_at, updated_at, mode, dedupe_fields_json) "
-        "VALUES (?, ?, ?, ?, '[]', ?, ?, ?, ?)",
-        (sheet_id, user_id, draft.name, draft.description, now, now, mode, json.dumps(dedupe, ensure_ascii=False)),
+        "INSERT INTO data_sheets (id, user_id, name, description, fields_json, created_at, updated_at, mode, dedupe_fields_json, list_path) "
+        "VALUES (?, ?, ?, ?, '[]', ?, ?, ?, ?, ?)",
+        (sheet_id, user_id, draft.name, draft.description, now, now, mode,
+         json.dumps(dedupe, ensure_ascii=False), list_path),
     )
     _write_fields(sheet_id, draft.fields)
     _sync_legacy_fields(sheet_id)
@@ -171,10 +174,11 @@ def update_sheet(user_id, sheet_id, payload):
         dedupe = [str(x) for x in (payload.get("dedupe_fields") or []) if str(x).strip()]
     else:
         dedupe = current["dedupe_fields"]
+    list_path = str(payload.get("list_path", current["list_path"]) or "").strip() if mode == "POOL" else ""
     db.execute(
-        "UPDATE data_sheets SET name = ?, description = ?, updated_at = ?, mode = ?, dedupe_fields_json = ? "
+        "UPDATE data_sheets SET name = ?, description = ?, updated_at = ?, mode = ?, dedupe_fields_json = ?, list_path = ? "
         "WHERE id = ? AND user_id = ?",
-        (name, description, utcnow(), mode, json.dumps(dedupe, ensure_ascii=False), sheet_id, user_id),
+        (name, description, utcnow(), mode, json.dumps(dedupe, ensure_ascii=False), list_path, sheet_id, user_id),
     )
     if "fields" in payload:
         _write_fields(sheet_id, _normalize_fields(payload.get("fields")))

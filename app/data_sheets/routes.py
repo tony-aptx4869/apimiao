@@ -1,3 +1,5 @@
+import json
+
 from flask import render_template, request, session
 
 from ..db import all_rows
@@ -74,6 +76,20 @@ def api_discover_fields():
     except ValueError as exc:
         return error(str(exc), 400)
     return ok(fields=[_as_dict(field) for field in fields])
+
+
+@bp.route("/api/data-sheets/detect-list-path", methods=["POST"])
+def api_detect_list_path():
+    gate = require_login()
+    if gate:
+        return gate
+    data = request.get_json(silent=True) or {}
+    try:
+        parsed = json.loads(data.get("sample_json", ""))
+    except (TypeError, ValueError):
+        return error("Sample JSON is invalid", 400)
+    from ..api.pool import find_list_candidates
+    return ok(candidates=find_list_candidates(parsed))
 
 
 @bp.route("/api/data-sheets/<sheet_id>", methods=["GET", "PUT", "DELETE"])

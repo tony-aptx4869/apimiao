@@ -14,6 +14,11 @@
     </select>
   </label>
   <label class="full" id="dedupeFieldsLabel" style="display:{{ 'block' if sheet and sheet.mode == 'POOL' else 'none' }}">{{ '判重字段（逗号分隔，留空用全部字段）' if LANG() == 'zh' else 'Dedupe fields (comma separated, blank = all fields)' }}<input id="dedupeFields" value="{{ (sheet.dedupe_fields|join(', ')) if sheet and sheet.dedupe_fields else '' }}"></label>
+  <div class="full" id="listPathBox" style="display:{{ 'block' if sheet and sheet.mode == 'POOL' else 'none' }}">
+    <label class="full">{{ '列表路径（响应中数组的路径，如 result.list；留空不展开）' if LANG() == 'zh' else 'List path (path to the array in the response, e.g. result.list; blank = no expansion)' }}<input id="listPath" value="{{ sheet.list_path if sheet and sheet.list_path else '' }}"></label>
+    <button type="button" class="btn btn-outline" id="detectListBtn">{{ '从样例探测候选路径' if LANG() == 'zh' else 'Detect candidates from sample' }}</button>
+    <div id="listCandidates" class="hint"></div>
+  </div>
 </div>
 <div class="panel-card">
   <h2>{{ t('sheet.discover') }}</h2>

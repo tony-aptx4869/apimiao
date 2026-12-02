@@ -7,8 +7,38 @@
 
   const sheetMode=document.getElementById('sheetMode');
   const dedupeLabel=document.getElementById('dedupeFieldsLabel');
+  const listPathBox=document.getElementById('listPathBox');
   if(sheetMode){
-    sheetMode.onchange=()=>{ dedupeLabel.style.display=sheetMode.value==='POOL'?'block':'none'; };
+    sheetMode.onchange=()=>{
+      const isPool=sheetMode.value==='POOL';
+      dedupeLabel.style.display=isPool?'block':'none';
+      if(listPathBox) listPathBox.style.display=isPool?'block':'none';
+    };
+  }
+
+  const detectBtn=document.getElementById('detectListBtn');
+  if(detectBtn){
+    detectBtn.onclick=async()=>{
+      showError('');
+      const r=await apiFetch('/api/data-sheets/detect-list-path','POST',{
+        sample_json:document.getElementById('sampleJson').value
+      });
+      if(!r.ok){showError(r.error||'Detection failed');return;}
+      const target=document.getElementById('listCandidates');
+      const list=r.candidates||[];
+      target.innerHTML='';
+      if(!list.length){ target.textContent='No object arrays found'; return; }
+      list.forEach(c=>{
+        const a=document.createElement('a');
+        a.href='#'; a.textContent=`${c.path} (${c.count})`;
+        a.onclick=e=>{
+          e.preventDefault();
+          const p=c.path==='$'?'$':c.path.replace(/^\$\.?/,'');
+          document.getElementById('listPath').value=p;
+        };
+        target.appendChild(a); target.appendChild(document.createTextNode(' '));
+      });
+    };
   }
 
   function fieldRow(field, index){
@@ -58,6 +88,7 @@
       description:document.getElementById('sheetDescription').value.trim(),
       mode:document.getElementById('sheetMode').value,
       dedupe_fields:document.getElementById('dedupeFields').value.split(',').map(x=>x.trim()).filter(Boolean),
+      list_path:document.getElementById('listPath')?.value.trim()||'',
       fields:collect()
     };
     const id=window.SHEET_INIT&&window.SHEET_INIT.id;

@@ -140,6 +140,7 @@ CREATE TABLE IF NOT EXISTS data_sheets (
     fields_json TEXT NOT NULL DEFAULT '[]',
     mode TEXT NOT NULL DEFAULT 'SNAPSHOT',
     dedupe_fields_json TEXT NOT NULL DEFAULT '[]',
+    list_path TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     UNIQUE(user_id, name)
 );
@@ -344,6 +345,7 @@ def _migrate(conn):
     # 随机内容池模式：SNAPSHOT 保持原行为，POOL 累积判重条目并按固定槽位取用
     _ensure_column(conn, "data_sheets", "mode", "TEXT NOT NULL DEFAULT 'SNAPSHOT'")
     _ensure_column(conn, "data_sheets", "dedupe_fields_json", "TEXT NOT NULL DEFAULT '[]'")
+    _ensure_column(conn, "data_sheets", "list_path", "TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "data_rows", "content_hash", "TEXT")
     _ensure_column(conn, "data_rows", "write_time", "TEXT")
     _ensure_column(conn, "data_rows", "slot", "INTEGER")

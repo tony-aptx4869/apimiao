@@ -6,6 +6,8 @@ import hashlib
 import json
 from datetime import date as _date
 
+from ..json_path import classify_json_type, resolve_root
+
 POOL_SLOT_CAPACITY = 10000
 
 
@@ -31,3 +33,78 @@ def slot_for_date(date_text, capacity=POOL_SLOT_CAPACITY):
     parsed = _date.fromisoformat(date_text)
     base = _date(2026, 12, 1)
     return (parsed.toordinal() - base.toordinal()) % capacity + 1
+
+
+def _extract_fields(element, fields_cfg):
+    """按字段配置从单个数组元素提取值。语义与 extract_payload 对齐。"""
+    ordered = sorted(fields_cfg or [], key=lambda f: f.get("order", 0))
+    payload, drift = {}, []
+    for field in ordered:
+        if not field.get("enabled", True):
+            continue
+        path = str(field.get("name") or "").strip()
+        if not path:
+            continue
+        try:
+            value = resolve_root(element, path)
+        except (ValueError, TypeError):
+            drift.append({"path": path, "reason": "missing"})
+            continue
+        expected = str(field.get("json_type") or "")
+        if expected and classify_json_type(value) != expected:
+            drift.append({"path": path, "reason": "type", "expected": expected,
+                          "actual": classify_json_type(value)})
+            continue
+        payload[path] = value
+    return payload, drift
+
+
+def extract_records(data, list_path, fields_cfg):
+    """一次响应展开成多条记录。
+
+    list_path 为空返回 [data]，保持现有单条行为。
+    返回 (records, warnings)；warnings 是路径或元素级别的问题，
+    不把整次请求判为失败。
+    """
+    path = str(list_path or "").strip()
+    if not path:
+        return [data], []
+    try:
+        target = resolve_root(data, path)
+    except (ValueError, TypeError) as exc:
+        return [], [{"path": path, "error": str(exc)}]
+    if not isinstance(target, list):
+        return [], [{"path": path, "error": "List path did not resolve to an array"}]
+    if not target:
+        return [], []
+    records, warnings = [], []
+    for index, element in enumerate(target):
+        if not isinstance(element, dict):
+            warnings.append({"path": f"{path}[{index}]", "error": "Array element is not an object"})
+            continue
+        payload, drift = _extract_fields(element, fields_cfg)
+        if drift:
+            warnings.append({"path": f"{path}[{index}]", "drift": drift})
+        if payload:
+            records.append(payload)
+    return records, warnings
+
+
+def find_list_candidates(data, maxdepth=6):
+    """找出响应中所有『元素为 dict』的数组，供用户选择列表路径。"""
+    found = {}
+
+    def walk(value, path, depth):
+        if depth > maxdepth:
+            return
+        if isinstance(value, list):
+            if value and all(isinstance(item, dict) for item in value):
+                found[path] = len(value)
+            for index, item in enumerate(value):
+                walk(item, f"{path}[{index}]", depth + 1)
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                walk(item, f"{path}.{key}", depth + 1)
+
+    walk(data, "$", 0)
+    return [{"path": path, "count": count} for path, count in found.items()]

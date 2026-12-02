@@ -349,6 +349,10 @@ def collect_batch(origin, cfg_override=None, combos_override=None):
         combos = expanded
 
     fields_cfg = load_sheet_fields(origin.get("sheet_id") or cfg.get("sheet_id") or "")
+    sheet_row = one("SELECT mode, list_path FROM data_sheets WHERE id = ?",
+                    (origin.get("sheet_id") or cfg.get("sheet_id") or "",))
+    list_path = str(sheet_row["list_path"] or "").strip() if sheet_row else ""
+    can_expand = bool(sheet_row and sheet_row["mode"] == "POOL" and list_path)
     interval = float(cfg.get("request_interval", 0) or 0)
     try:
         pool_gap = max(0, min(60, float(cfg.get("fetch_interval_ms", 0) or 0))) / 1000
@@ -374,24 +378,46 @@ def collect_batch(origin, cfg_override=None, combos_override=None):
                       "error": err_msg, "duration": duration})
         if success:
             ok_count += 1
-            try:
-                names, payload, drift = extract_payload(body, fields_cfg)
-            except (ValueError, TypeError) as exc:
-                success = False
-                fail_count += 1
-                errors.append({"params": combo, "error": str(exc), "status": status})
-                continue
-            if drift:
-                paths = ", ".join(item["path"] for item in drift)
-                warning = {"params": combo, "error": f"Upstream JSON drift: {paths}",
-                           "status": status, "drift": drift}
-                warnings.append(warning)
-                items[-1]["error"] = warning["error"]
-                items[-1]["drift"] = drift
-            if payload:
-                if not field_names:
-                    field_names = names
-                payloads.append({"combo": combo, "data": payload})
+            if can_expand:
+                try:
+                    parsed = json.loads(body or "{}")
+                except (ValueError, TypeError) as exc:
+                    success = False
+                    fail_count += 1
+                    errors.append({"params": combo, "error": str(exc), "status": status})
+                    continue
+                from .pool import extract_records
+                records, expand_warnings = extract_records(parsed, list_path, fields_cfg)
+                if not records:
+                    warnings.append({"params": combo, "error": "List path produced no records",
+                                     "status": status, "detail": expand_warnings})
+                    items[-1]["error"] = "List path produced no records"
+                else:
+                    if not field_names:
+                        field_names = [str(f.get("name") or "") for f in fields_cfg if f.get("enabled", True)]
+                    for record in records:
+                        payloads.append({"combo": combo, "data": record})
+                    for item_warning in expand_warnings:
+                        warnings.append({"params": combo, "status": status, **item_warning})
+            else:
+                try:
+                    names, payload, drift = extract_payload(body, fields_cfg)
+                except (ValueError, TypeError) as exc:
+                    success = False
+                    fail_count += 1
+                    errors.append({"params": combo, "error": str(exc), "status": status})
+                    continue
+                if drift:
+                    paths = ", ".join(item["path"] for item in drift)
+                    warning = {"params": combo, "error": f"Upstream JSON drift: {paths}",
+                               "status": status, "drift": drift}
+                    warnings.append(warning)
+                    items[-1]["error"] = warning["error"]
+                    items[-1]["drift"] = drift
+                if payload:
+                    if not field_names:
+                        field_names = names
+                    payloads.append({"combo": combo, "data": payload})
         else:
             fail_count += 1
             errors.append({"params": combo, "error": err_msg, "status": status})
