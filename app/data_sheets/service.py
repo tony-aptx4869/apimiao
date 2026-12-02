@@ -17,12 +17,16 @@ def _json_type(value):
     return classify_json_type(value)
 
 
-def discover_fields(sample_json):
-    """Return every terminal JSON path found in the sample response."""
+def discover_fields(sample_json, list_path=""):
+    """Return terminal JSON paths from the sample, or from one array element."""
     try:
         sample = json.loads(sample_json)
     except (TypeError, ValueError):
         raise ValueError("Sample JSON is invalid")
+    path = str(list_path or "").strip()
+    if path:
+        from ..api.pool import resolve_list_element
+        sample = resolve_list_element(sample, path)
     fields = []
     for index, (key, value) in enumerate(iter_terminal_paths(sample)):
         if not key:

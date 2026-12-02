@@ -75,7 +75,8 @@
   document.getElementById('discoverBtn').onclick=async()=>{
     showError('');
     const r=await apiFetch('/api/data-sheets/discover-fields','POST',{
-      sample_json:document.getElementById('sampleJson').value
+      sample_json:document.getElementById('sampleJson').value,
+      list_path:document.getElementById('listPath')?.value.trim()||''
     });
     if(!r.ok){showError(r.error||'Discovery failed');return;}
     fields=r.fields||[];

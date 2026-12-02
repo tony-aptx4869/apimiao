@@ -35,6 +35,16 @@ def slot_for_date(date_text, capacity=POOL_SLOT_CAPACITY):
     return (parsed.toordinal() - base.toordinal()) % capacity + 1
 
 
+def resolve_list_element(data, list_path):
+    """取列表路径所指数组的第一个对象元素，供字段发现使用。"""
+    target = resolve_root(data, list_path)
+    if not isinstance(target, list) or not target:
+        raise ValueError("List path did not resolve to a non-empty array")
+    if not isinstance(target[0], dict):
+        raise ValueError("First array element is not an object")
+    return target[0]
+
+
 def _extract_fields(element, fields_cfg):
     """按字段配置从单个数组元素提取值。语义与 extract_payload 对齐。"""
     ordered = sorted(fields_cfg or [], key=lambda f: f.get("order", 0))

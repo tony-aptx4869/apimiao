@@ -308,8 +308,32 @@ def extract_payload(body_text, fields_cfg=None):
     return names, payload, drift
 
 
+def expand_combos(combos, cfg, is_pool=False):
+    """POOL 表按 fetch_count 展开参数组合；SNAPSHOT 表每组合只请求一次。
+    fetch_count 是本轮请求总次数，向下取整均摊，余数由第一个组合承担；
+    小于组合数时只取前 N 个。fetch_count=1 表示不干预。
+    """
+    if not is_pool:
+        return list(combos)
+    combo_count = len(combos)
+    try:
+        fetch_count = max(1, min(CARTESIAN_LIMIT, int(cfg.get("fetch_count", 1) or 1)))
+    except (TypeError, ValueError):
+        fetch_count = 1
+    if combo_count == 0 or fetch_count == 1:
+        return list(combos)
+    if fetch_count >= combo_count:
+        per_combo, remainder = divmod(fetch_count, combo_count)
+        expanded = []
+        for idx, combo in enumerate(combos):
+            times = per_combo + (remainder if idx == 0 else 0)
+            expanded.extend(dict(combo) for _ in range(times))
+        return expanded
+    return [dict(combo) for combo in combos[:fetch_count]]
+
+
 # ---------------- 完整批次采集 ----------------
-def collect_batch(origin, cfg_override=None, combos_override=None):
+def collect_batch(origin, cfg_override=None, combos_override=None, on_item=None):
     """只采集不落库（dry-run）：跑完整一轮，把所有请求结果收集在内存返回。
 
     用于 Save 预检——失败时数据库完全不留痕迹，全成功才由 commit_batch 落库。
@@ -328,31 +352,14 @@ def collect_batch(origin, cfg_override=None, combos_override=None):
     else:
         combos = list(combos_override)
 
-    # fetch_count 是本轮请求总次数。按组合数向下取整均摊，余数全部由
-    # 第一个组合承担，使实际请求数恰好等于设定值。
-    # 总次数少于组合数时，只请求前 fetch_count 个组合各一次。
-    combo_count = len(combos)
-    try:
-        fetch_count = max(1, min(CARTESIAN_LIMIT, int(cfg.get("fetch_count", 1) or 1)))
-    except (TypeError, ValueError):
-        fetch_count = 1
-    # fetch_count=1 是默认值，表示不干预，保持原有「每组合一次」行为。
-    if combo_count > 0 and fetch_count > 1:
-        expanded = []
-        if fetch_count >= combo_count:
-            per_combo, remainder = divmod(fetch_count, combo_count)
-            for idx, combo in enumerate(combos):
-                times = per_combo + (remainder if idx == 0 else 0)
-                expanded.extend(dict(combo) for _ in range(times))
-        else:
-            expanded = [dict(combo) for combo in combos[:fetch_count]]
-        combos = expanded
+    sheet_id = origin.get("sheet_id") or cfg.get("sheet_id") or ""
+    sheet_row = one("SELECT mode, list_path FROM data_sheets WHERE id = ?", (sheet_id,))
+    is_pool = bool(sheet_row and sheet_row["mode"] == "POOL")
+    combos = expand_combos(combos, cfg, is_pool)
 
-    fields_cfg = load_sheet_fields(origin.get("sheet_id") or cfg.get("sheet_id") or "")
-    sheet_row = one("SELECT mode, list_path FROM data_sheets WHERE id = ?",
-                    (origin.get("sheet_id") or cfg.get("sheet_id") or "",))
+    fields_cfg = load_sheet_fields(sheet_id)
     list_path = str(sheet_row["list_path"] or "").strip() if sheet_row else ""
-    can_expand = bool(sheet_row and sheet_row["mode"] == "POOL" and list_path)
+    can_expand = bool(is_pool and list_path)
     gap = float(cfg.get("request_interval", 0) or 0)
     ok_count, fail_count, errors, warnings, items, payloads = 0, 0, [], [], [], []
     field_names = []
@@ -369,8 +376,11 @@ def collect_batch(origin, cfg_override=None, combos_override=None):
                 success, biz_err = False, str(exc)
         err_msg = net_err or biz_err
         log_upstream_request(cfg, combo, status, success, duration, origin)
-        items.append({"combo": combo, "status": status, "success": success,
-                      "error": err_msg, "duration": duration})
+        item = {"combo": combo, "status": status, "success": success,
+                "error": err_msg, "duration": duration}
+        items.append(item)
+        if on_item:
+            on_item(item, len(items))
         if success:
             ok_count += 1
             if can_expand:

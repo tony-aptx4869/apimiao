@@ -71,7 +71,9 @@ SNAPSHOT 行的 `content_hash` 恒为 NULL，不参与唯一约束。POOL 行的
 trans_origins.fetch_count        INTEGER NOT NULL DEFAULT 1
 ```
 
-`fetch_count` 是本轮采集的**请求总次数**（1 到 `cartesian_limit`，默认 10000）。每组合请求次数 = `floor(fetch_count / 组合数)`，余数全部由**第一个参数组合**承担，实际请求数恰好等于设定值。总次数少于组合数时，只请求前 `fetch_count` 个组合各一次。`fetch_count=1` 是默认值，表示不干预，保持原有「每组合一次」行为。请求间隔统一由现有的 `request_interval`（秒）控制，作用于每一次相邻请求。
+`fetch_count` 仅对 POOL 数据表生效，是本轮采集的**请求总次数**（1 到 `cartesian_limit`，默认 10000）。每组合请求次数 = `floor(fetch_count / 组合数)`，余数全部由**第一个参数组合**承担，实际请求数恰好等于设定值。总次数少于组合数时，只请求前 `fetch_count` 个组合各一次。`fetch_count=1` 是默认值，表示不干预。
+
+SNAPSHOT 数据表不受 `fetch_count` 影响，保持原有逻辑：每个参数组合只请求一次，失败后按 `batch_retry_rounds` 决定的轮数重试。请求间隔统一由现有的 `request_interval`（秒）控制，作用于每一次相邻请求。
 
 复用现有 `request_interval` 也能实现，但会与参数组合间间隔混淆。两个字段各自独立，界面上分开标注。
 

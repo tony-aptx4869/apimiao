@@ -200,7 +200,14 @@ def _run_precheck_round(task_id):
         failed_combos = state.get("failed_combos") or None
         origin = {"id": row["origin_id"], "user_id": row["user_id"], **cfg}
         current_round = row["round"]
-        collected = to.collect_batch(origin, cfg, combos_override=failed_combos)
+        previous_done = len(state.get("items", []))
+
+        def report_item(item, done_count):
+            _update_task(task_id, done=min(previous_done + done_count, row["total"]),
+                         current=json.dumps(item["combo"], ensure_ascii=False))
+
+        collected = to.collect_batch(origin, cfg, combos_override=failed_combos,
+                                     on_item=report_item)
         for item in collected["items"]:
             item["round"] = current_round
         state["payloads"] = state.get("payloads", []) + collected["payloads"]
@@ -213,12 +220,12 @@ def _run_precheck_round(task_id):
         if not failed and collected["success"]:
             merged = dict(collected)
             merged["payloads"] = state["payloads"]
-            merged["total"] = row["total"]
+            merged["total"] = len(state["items"])
             merged["failed"] = 0
             _save_origin(row["origin_id"], row["user_id"], cfg, 1, bool(row["is_new"]))
             to.commit_batch(origin, cfg, merged, triggered_by="PRECHECK")
             _update_task(
-                task_id, status="SUCCEEDED", done=row["total"], failed=0,
+                task_id, status="SUCCEEDED", done=len(state["items"]), failed=0,
                 current="", next_retry_at="", error="", state=state,
             )
             return
@@ -393,6 +400,8 @@ def _start_precheck_task(route_origin_id=""):
     combos, err = to.expand_combinations(pairs)
     if err:
         return error(err, 400)
+    sheet = one("SELECT mode FROM data_sheets WHERE id = ?", (cfg["sheet_id"],))
+    planned_total = len(to.expand_combos(combos, cfg, bool(sheet and sheet["mode"] == "POOL")))
     task_id = new_id()
     now = utcnow()
     state = {"payloads": [], "items": [], "errors": [], "warnings": [], "failed_combos": []}
@@ -403,7 +412,7 @@ def _start_precheck_task(route_origin_id=""):
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (task_id, session["uid"], origin_id, 1 if is_new else 0, "RUNNING",
          json.dumps(cfg, ensure_ascii=False), json.dumps(state, ensure_ascii=False),
-         len(combos), 0, 0, 1, int(cfg["batch_retry_rounds"]) + 1, "", "", "", now, now),
+         planned_total, 0, 0, 1, int(cfg["batch_retry_rounds"]) + 1, "", "", "", now, now),
     )
     _launch_precheck_worker(task_id)
     return ok(task_id=task_id, origin_id=origin_id, is_new=is_new)
