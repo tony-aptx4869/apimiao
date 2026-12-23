@@ -16,6 +16,23 @@ from ..utils import PLACEHOLDER_RE, error, hash_api_key, merge_url_params, serve
 from . import bp
 
 
+def _business_ok(status, body):
+    """HTTP 2xx 且 JSON 业务码（若存在）为 200 才算可缓存成功。"""
+    if not (200 <= status < 300):
+        return False, "HTTP " + str(status)
+    try:
+        data = json.loads(body)
+    except (ValueError, TypeError):
+        return True, ""
+    if not isinstance(data, dict) or "code" not in data:
+        return True, ""
+    code = data["code"]
+    ok = (isinstance(code, str) and code.strip() == "200") or (
+        isinstance(code, (int, float)) and not isinstance(code, bool) and int(code) == 200
+    )
+    return ok, "" if ok else "code=" + str(code)
+
+
 # ---------------- Proxy 响应缓存 ----------------
 def _cache_key(api_id, method, endpoint, params, body_bytes):
     """按 API + Method + 端点 + 全部参数/body 生成稳定的缓存 key。"""
@@ -332,14 +349,15 @@ def _gateway(endpoint, api_type=None):
                     f"upstream error: {last_exc}", client_ip=server_egress_ip(), event_type="UPSTREAM_PROXY")
         return error("Upstream error", 502)
 
-    success = 200 <= resp.status_code < 400
+    success, biz_err = _business_ok(resp.status_code, resp.content)
     # 1) 用户调用日志（含调用方 IP）
     log_request(user["id"], api["id"], request.method, endpoint, resp.status_code, success, duration,
-                client_ip=client_ip)
+                biz_err, client_ip=client_ip)
     # 2) 请求源 API 日志：只记 URL 路径（去掉 query，避免把 key/敏感参数写进库）
     upstream_path = url.split("?")[0]
     log_request(user["id"], api["id"], method, upstream_path, resp.status_code, success, duration,
-                f"upstream via {endpoint}", client_ip=server_egress_ip(), event_type="UPSTREAM_PROXY")
+                f"upstream via {endpoint}" + (f" ({biz_err})" if biz_err else ""),
+                client_ip=server_egress_ip(), event_type="UPSTREAM_PROXY")
 
     excluded = {"content-encoding", "transfer-encoding", "content-length", "connection"}
     resp_headers = ({k: v for k, v in resp.headers.items() if k.lower() not in excluded}
