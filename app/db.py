@@ -261,6 +261,28 @@ CREATE TABLE IF NOT EXISTS rate_limit_hits (
     hit_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_rate_key_time ON rate_limit_hits(key_hash, hit_at);
+
+-- 源 API 完整请求/响应交换的轻量索引；完整内容在 data/upstream_exchanges/YYYY-MM-DD.jsonl
+CREATE TABLE IF NOT EXISTS upstream_exchanges (
+    id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    user_id TEXT NOT NULL DEFAULT '',
+    api_id TEXT NOT NULL DEFAULT '',
+    origin_id TEXT NOT NULL DEFAULT '',
+    method TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    status INTEGER NOT NULL DEFAULT 0,
+    success INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT '',
+    file_name TEXT NOT NULL,
+    file_offset INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_exchange_created ON upstream_exchanges(created_at);
+CREATE INDEX IF NOT EXISTS idx_exchange_api ON upstream_exchanges(api_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_exchange_origin ON upstream_exchanges(origin_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_exchange_status ON upstream_exchanges(status, created_at);
 """
 
 

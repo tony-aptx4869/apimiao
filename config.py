@@ -15,6 +15,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 DB_PATH = DATA_DIR / "apimiao.db"
+UPSTREAM_EXCHANGE_DIR = DATA_DIR / "upstream_exchanges"
 CONFIG_PATH = BASE_DIR / "config.ini"
 EXAMPLE_PATH = BASE_DIR / "config.ini.example"
 DATA_DIR.mkdir(parents=True, exist_ok=True)

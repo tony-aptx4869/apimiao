@@ -4,12 +4,14 @@ import json
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 
 import httpx
 from flask import Response, g, request
 
 from config import GATEWAY_MODE, TRUSTED_PROXIES
 from ..db import api_config, all_rows, check_rate_limit, execute, log_request, one, utcnow
+from ..upstream_exchange import record_exchange
 from ..utils import PLACEHOLDER_RE, error, hash_api_key, merge_url_params, server_egress_ip
 from . import bp
 
@@ -293,16 +295,33 @@ def _gateway(endpoint, api_type=None):
     timeout = cfg.get("timeout", 10)
     retries = cfg.get("retry", 0)
     resp, last_exc = None, None
+    req_body = content if content is not None else body
+    record_url = url
+    if params:
+        record_url += ("&" if "?" in record_url else "?") + urlencode(params, doseq=True)
     for attempt in range(retries + 1):
+        attempt_started = time.monotonic()
         try:
             with httpx.Client(timeout=timeout, follow_redirects=False) as client:
                 resp = client.request(
                     method, url, params=params, headers=headers, cookies=cookies,
-                    content=(content if content is not None else body),
+                    content=req_body,
                 )
+            record_exchange(
+                "PROXY", user_id=user["id"], api_id=api["id"], method=method, url=record_url,
+                request_headers=headers, request_body=req_body, status=resp.status_code,
+                response_headers=dict(resp.headers), response_body=resp.content,
+                duration_ms=int((time.monotonic() - attempt_started) * 1000), attempt=attempt + 1,
+            )
             break
         except Exception as exc:
             last_exc = exc
+            record_exchange(
+                "PROXY", user_id=user["id"], api_id=api["id"], method=method, url=record_url,
+                request_headers=headers, request_body=req_body, status=502,
+                duration_ms=int((time.monotonic() - attempt_started) * 1000),
+                error=str(exc), attempt=attempt + 1,
+            )
             if attempt < retries:
                 time.sleep(0.3 * (attempt + 1))
 

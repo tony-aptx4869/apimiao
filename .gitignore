@@ -7,6 +7,7 @@ data/apimiao.db-shm
 data/initial_password.txt
 data/secret_key
 data/backups/
+data/upstream_exchanges/
 data/*.bak*
 config.ini
 config.ini.bak*

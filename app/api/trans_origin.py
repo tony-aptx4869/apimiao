@@ -15,6 +15,7 @@ import httpx
 from config import CARTESIAN_LIMIT
 from ..db import all_rows, canonical_params, get_db, log_request, new_id, one, utcnow
 from ..json_path import classify_json_type, iter_terminal_paths, resolve_root
+from ..upstream_exchange import record_exchange
 from ..utils import PLACEHOLDER_RE, merge_url_params
 
 
@@ -249,14 +250,35 @@ def do_request(cfg, values=None):
     retries = cfg.get("retry", 0) or 0
     started = time.monotonic()
     last_err = ""
+    params = kwargs.get("params") or {}
+    full_url = url
+    if params:
+        sep = "&" if "?" in full_url else "?"
+        full_url = full_url + sep + urlencode(params, doseq=True)
+    req_body = kwargs.get("content") or kwargs.get("data") or kwargs.get("json")
     for attempt in range(retries + 1):
+        attempt_started = time.monotonic()
         try:
             with httpx.Client(timeout=timeout, follow_redirects=True) as client:
                 resp = client.request(method, url, **kwargs)
-            duration = int((time.monotonic() - started) * 1000)
+            duration = int((time.monotonic() - attempt_started) * 1000)
+            record_exchange(
+                "TRANS_ORIGIN", user_id=cfg.get("user_id", ""), origin_id=cfg.get("id", ""),
+                method=method, url=full_url, request_headers=kwargs.get("headers"),
+                request_body=req_body, status=resp.status_code,
+                response_headers=dict(resp.headers), response_body=resp.content,
+                duration_ms=duration, attempt=attempt + 1,
+            )
             return resp.status_code, dict(resp.headers), dict(resp.cookies), resp.text, duration, ""
         except Exception as exc:
             last_err = str(exc)
+            record_exchange(
+                "TRANS_ORIGIN", user_id=cfg.get("user_id", ""), origin_id=cfg.get("id", ""),
+                method=method, url=full_url, request_headers=kwargs.get("headers"),
+                request_body=req_body, status=0,
+                duration_ms=int((time.monotonic() - attempt_started) * 1000),
+                error=last_err, attempt=attempt + 1,
+            )
             if attempt < retries:
                 time.sleep(0.3 * (attempt + 1))
     duration = int((time.monotonic() - started) * 1000)
