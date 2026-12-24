@@ -3,6 +3,7 @@
 import json
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -92,6 +93,20 @@ def main():
                and b'"code": 200' in r5.data
                and len(cached) == 1 and b'"code": 200' in cached[0]["body"],
                f"r3={r3.data[:40]} r4={r4.data[:40]} r5={r5.data[:40]} cached={len(cached)}")
+
+        # 缓存已过期且源 API 业务码非 200：回退旧缓存正常数据，而非透传 429
+        old_at = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        execute("UPDATE api_cache SET cached_at = ? WHERE api_id = ?", (old_at, api))
+        FakeClient.queue = [BODY]
+        r6 = client.get("/p/biz/rate", headers={"X-API-Key": key})
+        cached_after = dbmod.all_rows("SELECT body, cached_at FROM api_cache WHERE api_id = ?", (api,))
+        upstream_logs = [dict(r) for r in dbmod.all_rows(
+            "SELECT detail, success FROM request_logs WHERE event_type='UPSTREAM_PROXY' ORDER BY id")]
+        record("expired_stale_cache_served_on_biz_error",
+               r6.status_code == 200 and b'"code": 200' in r6.data
+               and len(cached_after) == 1 and cached_after[0]["cached_at"] == old_at
+               and any("code=429" in (x["detail"] or "") and x["success"] == 0 for x in upstream_logs),
+               f"r6={r6.data[:60]} cached={len(cached_after)}")
 
         # 严格 200 口径：code=0 也不缓存
         execute("DELETE FROM api_cache")

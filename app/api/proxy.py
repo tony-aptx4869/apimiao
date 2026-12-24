@@ -44,17 +44,20 @@ def _cache_key(api_id, method, endpoint, params, body_bytes):
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def _cache_get(api_id, key, ttl_sec):
-    """读有效缓存，返回 (status, headers_dict, body) 或 None。ttl_sec 单位为秒。"""
+def _cache_get(api_id, key, ttl_sec, allow_stale=False):
+    """读缓存，返回 (status, headers_dict, body) 或 None。allow_stale 时忽略 TTL。"""
     row = one("SELECT * FROM api_cache WHERE api_id = ? AND cache_key = ?", (api_id, key))
-    if not row or not ttl_sec:
+    if not row:
         return None
-    try:
-        cached_at = datetime.strptime(row["cached_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    except (ValueError, TypeError):
-        return None
-    if datetime.now(timezone.utc) - cached_at > timedelta(seconds=ttl_sec):
-        return None  # 过期
+    if not allow_stale:
+        if not ttl_sec:
+            return None
+        try:
+            cached_at = datetime.strptime(row["cached_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        except (ValueError, TypeError):
+            return None
+        if datetime.now(timezone.utc) - cached_at > timedelta(seconds=ttl_sec):
+            return None  # 过期
     try:
         headers = json.loads(row["headers_json"] or "{}")
     except (ValueError, TypeError):
@@ -358,6 +361,15 @@ def _gateway(endpoint, api_type=None):
     log_request(user["id"], api["id"], method, upstream_path, resp.status_code, success, duration,
                 f"upstream via {endpoint}" + (f" ({biz_err})" if biz_err else ""),
                 client_ip=server_egress_ip(), event_type="UPSTREAM_PROXY")
+
+    # 源 API 业务码异常时回退旧缓存（忽略 TTL），避免透传异常响应
+    if not success and cache_sec > 0:
+        stale = _cache_get(api["id"], ck, cache_sec, allow_stale=True)
+        if stale is not None:
+            s_status, s_headers, s_body = stale
+            log_request(user["id"], api["id"], request.method, endpoint, s_status, True, duration,
+                        "stale cache fallback (" + biz_err + ")", client_ip=client_ip)
+            return Response(s_body, status=s_status, headers=s_headers)
 
     excluded = {"content-encoding", "transfer-encoding", "content-length", "connection"}
     resp_headers = ({k: v for k, v in resp.headers.items() if k.lower() not in excluded}
